@@ -88,6 +88,65 @@ To evaluate a single visual encoder under a specific test condition and SNR, use
 python -W ignore test.py --visual_encoder=AVHuBERT_TalkNet_concatenate --ckpt_path path/to/checkpoint --test_condition=noise_only --test_snr=mixed --dataset {LRS3 or VOX2} --fusion_method gat_mamba
 ```
 
+## Implementation Clarifications
+
+This section provides additional implementation details and clarifies an evaluation inconsistency identified after the publication of our SLT 2026 paper, *SG-Mamba: Sparse Graph-Guided Mamba for Audio-Visual Speech Enhancement*.
+
+### 1. Visual Feature Augmentation
+
+In the experiments reported in our SLT 2026 paper, we followed the visual feature augmentation strategy of [RAVEN (Interspeech 2025)](https://www.isca-archive.org/interspeech_2025/ma25c_interspeech.html) to improve robustness against missing or partially unavailable visual information. This implementation detail was omitted from the original paper.
+
+Three masking techniques are applied to the pre-extracted visual embeddings:
+
+- **Average Masking:** Replaces selected visual embeddings with the temporal mean embedding of the corresponding clip.
+- **Duplicate Frame Masking:** Replaces selected visual embeddings with embeddings from the preceding frame.
+- **Zero Frame Masking:** Replaces selected visual embeddings with the output of the corresponding pre-trained visual encoder given an all-zero visual input, rather than zero-valued embeddings.
+
+For each 5-second clip, one masking technique is randomly selected with equal probability. Within each second, a randomly positioned segment of 1–10 consecutive frames (40–400 ms at 25 FPS) is masked. Augmentation is applied during training and validation, while the original, unaugmented visual embeddings are used during testing.
+
+For additional implementation details, please refer to the [official RAVEN repository](https://github.com/Bose/RAVEN).
+
+### 2. Noisy Baseline Evaluation Clarification
+
+We identified an inconsistency between the standalone Noisy baseline evaluation script and the model evaluation pipeline used in our SLT 2026 paper.
+
+Specifically:
+
+- **Original Noisy evaluation:** Truncated audio to the shorter available length and used the original clean speech as the reference.
+- **Model evaluation:** Applied zero-padding to a fixed duration of 5 seconds, used DeepFilterNet-denoised clean speech as the reference, and averaged metrics using equal-weight batch means.
+
+The discrepancy primarily arose from differences in audio padding/evaluation length and reference signal selection.
+
+To ensure a consistent evaluation protocol, we recomputed the Noisy baseline using the same settings as the model evaluation pipeline.
+
+**Recomputed Noisy baseline (consistent evaluation protocol):**
+
+| Condition | SNR (dB) | PESQ | SI-SDR | ESTOI |
+|---|---|---:|---:|---:|
+| Noise-only | Mixed | 1.841 | -0.516 | 0.816 |
+| 1-interferer | 0 | 1.289 | -0.087 | 0.633 |
+| 1-interferer | 5 | 1.445 | 4.825 | 0.737 |
+| 1-interferer | 10 | 1.710 | 9.578 | 0.826 |
+| 3-interferer | 0 | 1.172 | -0.085 | 0.537 |
+| 3-interferer | 5 | 1.292 | 4.826 | 0.677 |
+| 3-interferer | 10 | 1.530 | 9.578 | 0.796 |
+
+**Previously reported Noisy baseline (inconsistent evaluation protocol):**
+
+| Condition | SNR (dB) | PESQ | SI-SDR | ESTOI |
+|---|---|---:|---:|---:|
+| Noise-only | Mixed | 1.841 | 2.551 | 0.812 |
+| 1-interferer | 0 | 1.314 | 0.941 | 0.627 |
+| 1-interferer | 5 | 1.553 | 5.942 | 0.732 |
+| 1-interferer | 10 | 1.956 | 10.942 | 0.824 |
+| 3-interferer | 0 | 1.200 | 1.064 | 0.526 |
+| 3-interferer | 5 | 1.406 | 6.064 | 0.665 |
+| 3-interferer | 10 | 1.794 | 11.063 | 0.786 |
+
+**Impact on the reported results.** This correction affects only the Noisy baseline values. All model evaluation results remain unchanged, as do the relative rankings among the evaluated models.
+
+We have also rechecked the descriptions and findings in the original paper. The main methodological claims and conclusions remain valid, including the observed SI-SDR degradation under high-SNR interference conditions. The recomputed Noisy baseline values above should be used for comparisons against the enhanced outputs under the consistent evaluation protocol.
+
 ## Acknowledgement
 
 Our code is based in part on [RAVEN](https://github.com/Bose/RAVEN). Thanks for their great work.
